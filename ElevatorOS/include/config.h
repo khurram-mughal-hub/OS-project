@@ -48,6 +48,7 @@ typedef enum {
 #define ANSI_HIDE_CURSOR "\033[?25l"
 #define ANSI_SHOW_CURSOR "\033[?25h"
 #define ANSI_BOLD "\033[1m"
+#define ANSI_BOLD_CYAN "\033[1;36m"
 #define ANSI_RED "\033[31m"
 #define ANSI_GREEN "\033[32m"
 #define ANSI_YELLOW "\033[33m"
