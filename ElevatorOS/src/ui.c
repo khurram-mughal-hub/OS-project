@@ -5,6 +5,10 @@
  * Important functions: ui_init, ui_draw_live, ui_shutdown.
  */
 #include "ui.h"
+#ifdef PHASE3
+#include "logger.h"
+#include "emergency.h"
+#endif
 #include "utils.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -90,7 +94,10 @@ void ui_show_menu(void)
     puts(ANSI_BOLD_CYAN "3" ANSI_RESET " Add manual request");
     puts(ANSI_BOLD_CYAN "4" ANSI_RESET " Pause/Resume");
     puts(ANSI_BOLD_CYAN "5" ANSI_RESET " Change request speed");
-    puts(ANSI_BOLD_CYAN "6" ANSI_RESET " Quit");
+    puts(ANSI_BOLD_CYAN "6" ANSI_RESET " Statistics");
+    puts(ANSI_BOLD_CYAN "7" ANSI_RESET " Compare all policies (benchmark)");
+    puts(ANSI_BOLD_CYAN "8" ANSI_RESET " Emergency mode");
+    puts(ANSI_BOLD_CYAN "9" ANSI_RESET " Quit");
     fputs("\nChoice: ", stdout);
     fflush(stdout);
 }
@@ -110,7 +117,11 @@ static void print_elevator_block(int passengers,
                                  ElevatorDirection direction,
                                  ElevatorState state)
 {
-    if (state == ELEVATOR_FULL) {
+    if (state == ELEVATOR_PARKED) {
+        fputs(ANSI_BOLD_RED "[P ", stdout);
+    } else if (state == ELEVATOR_EVACUATING) {
+        fputs(ANSI_RED "[E ", stdout);
+    } else if (state == ELEVATOR_FULL) {
         fputs(ANSI_RED "[F ", stdout);
     } else if (state == ELEVATOR_DOORS_OPEN) {
         fputs(ANSI_MAGENTA "[D ", stdout);
@@ -169,6 +180,13 @@ void ui_draw_live(Elevator *elevators, int elevator_count,
     }
     fputs(ANSI_HOME, stdout);
     puts(ANSI_BOLD_CYAN "ElevatorOS - Live Simulation" ANSI_RESET);
+#ifdef PHASE3
+    if (emergency_is_active()) {
+        puts(ANSI_BOLD_RED
+             "!!! FIRE ALARM - ALL ELEVATORS RETURNING TO GROUND FLOOR !!!"
+             ANSI_RESET);
+    }
+#endif
     puts("+----------------------- Building -----------------------+");
     puts("Floor  Elevator 1  Elevator 2  Elevator 3  Waiting");
 
@@ -197,13 +215,25 @@ void ui_draw_live(Elevator *elevators, int elevator_count,
         } else {
             arrow = "IDLE";
         }
-        printf("E%d: floor %d | %s | %d/%d passengers | stops %d\n",
-               i + 1, elevator_floor[i], arrow, elevator_passengers[i],
-               ELEVATOR_CAPACITY, elevator_assigned[i]);
+        const char *state_name = "IDLE";
+        if (elevator_state[i] == ELEVATOR_EVACUATING) state_name = "EVACUATING";
+        if (elevator_state[i] == ELEVATOR_PARKED) state_name = "PARKED";
+        printf("E%d: floor %d | %s | %s | %d/%d passengers | stops %d\n",
+               i + 1, elevator_floor[i], arrow, state_name,
+               elevator_passengers[i], ELEVATOR_CAPACITY,
+               elevator_assigned[i]);
     }
     printf("Policy: %s | Pending: %d | Served: %d | Avg wait: %.1fs\n",
            policy_name((SchedulingPolicy)scheduler->policy),
            queue_count, served, average_wait);
+#ifdef PHASE3
+    if (logger_is_active()) {
+        printf("Logger: active (PID %ld)\n", (long)logger_get_pid());
+    } else {
+        puts("Logger: unavailable");
+    }
+    printf("Program PID: %ld\n", (long)getpid());
+#endif
 
     puts("+----------------------- Event Feed ---------------------+");
     int displayed = event_count < EVENT_FEED_SIZE
@@ -224,7 +254,7 @@ void ui_draw_live(Elevator *elevators, int elevator_count,
         puts(event->text);
         fputs(ANSI_RESET, stdout);
     }
-    puts("Keys: p pause/resume | a add | 1/2/3 policy | q quit");
+    puts("Keys: p pause | a add | 1/2/3 policy | e emergency | c clear | s stats | x export | q quit");
     fflush(stdout);
     (void)pthread_mutex_unlock(&display_lock);
 }

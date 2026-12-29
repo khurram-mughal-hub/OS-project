@@ -5,14 +5,17 @@ SRC_DIR := src
 SOURCES := $(wildcard $(SRC_DIR)/*.c)
 OBJECTS := $(SOURCES:$(SRC_DIR)/%.c=$(BUILD_DIR)/%.o)
 TARGET := $(BUILD_DIR)/elevatoros
+.DEFAULT_GOAL := full
 
 .PHONY: half1 full run clean
 
-half1: CFLAGS +=
-half1: $(TARGET)
+half1:
+	$(MAKE) clean
+	$(MAKE) CFLAGS="-std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -pthread" $(TARGET)
 
-full: CFLAGS += -DPHASE3
-full: $(TARGET)
+full:
+	$(MAKE) clean
+	$(MAKE) CFLAGS="-std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -pthread -DPHASE3" $(TARGET)
 
 $(TARGET): $(OBJECTS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -Iinclude $^ -o $@
@@ -23,7 +26,7 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c | $(BUILD_DIR)
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
-run: half1
+run: full
 	./$(TARGET)
 
 clean:

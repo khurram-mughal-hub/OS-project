@@ -148,23 +148,36 @@ state in a threaded program.
 
 ### `src/logger.c`
 
-`logger.c` is a Phase 3 stub. Its two functions are compiled only when `PHASE3` is
-defined. The TODO text describes the planned fork/pipe logger process.
-The file preserves the required module structure without starting extra processes in
-Half 1.
+`logger.c` belongs to Module 4 and is compiled only by the full build. `logger_init`
+creates a pipe and forks one logger child, while `log_event` sends fixed-size records
+through the pipe. `logger_shutdown` closes the write end and waitpid()s the child,
+preventing a zombie process.
+The child performs blocking `read()` calls and writes timestamped lines to
+`logs/elevatoros_<date>_<time>.log`; it does not draw the UI. A mutex named `log_lock`
+serializes records from producer, dispatcher, elevator, and emergency threads.
+This design separates terminal work from file I/O and lets the pipe provide
+process-to-process communication.
 
 ### `src/stats.c`
 
-`stats.c` is a Phase 3 statistics stub. `stats_init` and `stats_shutdown` are compiled
-only under `-DPHASE3`.
-The file documents the planned shared-counter and synchronization implementation.
-It currently does not replace the fixed served and average-wait values passed to the UI.
+`stats.c` belongs to Module 4 and collects request timing and elevator counters.
+`stats_record_pickup` stores pickup time, and `stats_record_dropoff` calculates waiting
+and turnaround time and updates the active policy. `stats_record_move` tracks elevator
+distance, while `stats_get_elevator` calculates utilization.
+The `stats_lock` protects shared policy counters, pickup records, and elevator counters.
+The statistics screen and CSV exporter use the same locked getters so UI reads and worker
+updates cannot race.
 
 ### `src/emergency.c`
 
-`emergency.c` is a Phase 3 emergency stub. Its functions exist only under `-DPHASE3`.
-The TODO comment identifies signal-based emergency handling as future work.
-Keeping this file now means Half 2 can add behavior without restructuring the project.
+`emergency.c` belongs to Module 4 and registers asynchronous signal handlers.
+The SIGUSR1 handler sets the alarm-on flag, SIGUSR2 clears it, and SIGINT/SIGTERM set
+the graceful-shutdown flag. No handler uses printf, malloc, mutexes, or any other
+non-async-signal-safe function.
+The normal main/UI loop consumes the flags and performs logging and state changes.
+The generator and dispatcher stop assignment during an alarm, and elevators finish
+their current floor before evacuating. This design keeps signal handling short and
+prevents unsafe work during interrupted system calls.
 
 ### `include/ui.h`
 
@@ -197,7 +210,8 @@ It reserves the interface for signal-based emergency behavior in Half 2.
 
 `config.h` owns the project constants, scheduling and priority enums, elevator states,
 and ANSI color macros.
-It also documents the fixed lock order: `queue_lock -> elevator_lock -> display_lock`.
+It also documents the fixed lock order:
+`queue_lock -> elevator_lock -> display_lock -> log_lock -> stats_lock`.
 Using this order consistently prevents circular waiting in threads that share several
 resources.
 
@@ -264,3 +278,44 @@ the repository focused on source code and project documentation.
 
 3. **Why are logger, stats, and emergency code guarded?**  
    The guards keep Half 1 compilable and reserve the files for Half 2's `PHASE3` features.
+
+### Module 4 - Logger
+
+1. **Why fork a separate logger process?**  
+   The child isolates file writing from UI and elevator threads. It receives records
+   through IPC instead of touching terminal output.
+
+2. **Why use a pipe?**  
+   A pipe provides blocking process-to-process communication. The parent sends fixed-size
+   records and the child reads them until the write end closes.
+
+3. **Why `waitpid()` on shutdown?**  
+   `waitpid()` reaps the exited child, so it does not remain in the process table as a
+   zombie process.
+
+### Module 4 - Statistics
+
+1. **Why protect counters with `stats_lock`?**  
+   Elevator threads update timing and utilization while the UI reads them, so the mutex
+   prevents simultaneous unsafe access.
+
+2. **How is waiting time calculated?**  
+   It is the difference from request arrival time to elevator pickup time.
+
+3. **How is elevator utilization calculated?**  
+   It compares estimated busy floor/travel time with elapsed simulation time and displays
+   the result as a percentage.
+
+### Module 4 - Emergency
+
+1. **Why are signal handlers so short?**  
+   Signal handlers may interrupt arbitrary code, so they use only async-signal-safe
+   `sig_atomic_t` flag writes and defer real work to normal threads.
+
+2. **What happens to assigned requests during evacuation?**  
+   Assigned requests are returned to the bounded queue so they remain available after
+   the alarm is cleared.
+
+3. **How do elevators sleep while parked?**  
+   Each elevator waits on its condition variable while the emergency flag remains set,
+   avoiding busy waiting and waking immediately when cleared.

@@ -1,9 +1,10 @@
 #ifndef ELEVATOROS_CONFIG_H
 #define ELEVATOROS_CONFIG_H
 
-/* Fixed lock order used by every thread: queue_lock -> elevator_lock -> display_lock.
- * Never acquire a lock out of this order. Shared queue, elevator, and UI state must
- * use these mutexes in this order to prevent circular-wait deadlocks.
+/* Fixed lock order used by every thread:
+ * queue_lock -> elevator_lock -> display_lock -> log_lock -> stats_lock.
+ * Never acquire a lock out of this order. Shared queue, elevator, UI, logging and stats
+ * state must use these mutexes in this order to prevent circular-wait deadlocks.
  */
 
 #define NUM_FLOORS 10
@@ -16,6 +17,8 @@
 #define REQUEST_INTERVAL_MAX_SEC 4
 #define AGING_STEP_SECONDS 5
 #define EVENT_FEED_SIZE 8
+#define BENCHMARK_DURATION_SECONDS 30
+#define BENCHMARK_SPEED_FACTOR 10
 
 typedef enum {
     POLICY_FCFS = 0,
@@ -39,7 +42,9 @@ typedef enum {
     ELEVATOR_IDLE = 0,
     ELEVATOR_MOVING,
     ELEVATOR_DOORS_OPEN,
-    ELEVATOR_FULL
+    ELEVATOR_FULL,
+    ELEVATOR_EVACUATING,
+    ELEVATOR_PARKED
 } ElevatorState;
 
 #define ANSI_RESET "\033[0m"

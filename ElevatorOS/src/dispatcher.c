@@ -6,6 +6,9 @@
  */
 #include "dispatcher.h"
 #include "elevator.h"
+#ifdef PHASE3
+#include "logger.h"
+#endif
 #include "utils.h"
 #include <errno.h>
 #include <stdio.h>
@@ -17,6 +20,7 @@ void dispatcher_init(Dispatcher *dispatcher, Scheduler *scheduler,
     dispatcher->queue = queue;
     dispatcher->running = NULL;
     dispatcher->paused = NULL;
+    dispatcher->emergency_active = NULL;
 }
 
 void dispatcher_set_running(Dispatcher *dispatcher,
@@ -31,6 +35,12 @@ void dispatcher_set_paused(Dispatcher *dispatcher,
     dispatcher->paused = paused;
 }
 
+void dispatcher_set_emergency(Dispatcher *dispatcher,
+                              volatile sig_atomic_t *emergency_active)
+{
+    dispatcher->emergency_active = emergency_active;
+}
+
 /* Wait for one pending item, choose its request and elevator, then assign it. */
 void *dispatcher_thread(void *arg)
 {
@@ -38,7 +48,12 @@ void *dispatcher_thread(void *arg)
 
     while (dispatcher->running == NULL || *dispatcher->running) {
         int wait_result;
-        if (dispatcher->paused != NULL && *dispatcher->paused) {
+        if ((dispatcher->paused != NULL && *dispatcher->paused)
+#ifdef PHASE3
+            || (dispatcher->emergency_active != NULL &&
+                *dispatcher->emergency_active)
+#endif
+        ) {
             utils_sleep_ms(100);
             continue;
         }
@@ -75,6 +90,13 @@ void *dispatcher_thread(void *arg)
         if (request_queue_remove(dispatcher->queue, index) == 0) {
             elevator_add_request(&dispatcher->scheduler->elevators[elevator_index],
                                  request);
+#ifdef PHASE3
+            log_event(LOG_SCHED,
+                      "Request #%d floor %d -> %d assigned to Elevator %d",
+                      request.id, request.source_floor,
+                      request.destination_floor,
+                      elevator_index + 1);
+#endif
         }
     }
     return NULL;

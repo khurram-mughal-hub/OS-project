@@ -115,3 +115,26 @@ int request_queue_count(RequestQueue *queue)
     return count;
 }
 
+/* Clear pending requests after stopping all producer and consumer threads. */
+int request_queue_clear(RequestQueue *queue)
+{
+    if (pthread_mutex_lock(&queue->queue_lock) != 0) {
+        return -1;
+    }
+    queue->head = 0;
+    queue->tail = 0;
+    queue->count = 0;
+    (void)pthread_mutex_unlock(&queue->queue_lock);
+
+    (void)sem_destroy(&queue->empty_slots);
+    (void)sem_destroy(&queue->pending_items);
+    if (sem_init(&queue->empty_slots, 0, QUEUE_SIZE) != 0) {
+        return -1;
+    }
+    if (sem_init(&queue->pending_items, 0, 0) != 0) {
+        (void)sem_destroy(&queue->empty_slots);
+        return -1;
+    }
+    return 0;
+}
+

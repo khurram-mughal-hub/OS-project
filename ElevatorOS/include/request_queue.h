@@ -22,6 +22,7 @@ int request_queue_push(RequestQueue *queue, Request request);
 int request_queue_remove(RequestQueue *queue, int index);
 int request_queue_get(RequestQueue *queue, int index, Request *request);
 int request_queue_count(RequestQueue *queue);
+int request_queue_clear(RequestQueue *queue);
 
 #endif
 
